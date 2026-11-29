@@ -98,6 +98,7 @@ export class BackendClient {
         "Content-Type": "application/json",
         ...init.headers,
         Authorization: `Bearer ${this.auth!.accessToken}`,
+        "X-Client-Type": "productivity-desktop",
       },
       signal: AbortSignal.timeout(15_000),
     });
@@ -134,7 +135,7 @@ export class BackendClient {
   private async rawRequest<T>(route: string, init: RequestInit): Promise<T> {
     const response = await fetch(new URL(route, this.apiOrigin), {
       ...init,
-      headers: { Accept: "application/json", "Content-Type": "application/json", ...init.headers },
+      headers: { Accept: "application/json", "Content-Type": "application/json", "X-Client-Type": "productivity-desktop", ...init.headers },
       signal: AbortSignal.timeout(15_000),
     });
     if (!response.ok) {
