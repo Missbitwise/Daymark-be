@@ -23,6 +23,10 @@ export const refreshBodySchema = z.object({
   refreshToken: z.string().min(1).max(4096),
 }).strict();
 
+export const googleBodySchema = z.object({
+  credential: z.string().min(1).max(8192),
+}).strict();
+
 export type RegisterBody = z.infer<typeof registerBodySchema>;
 export type LoginBody = z.infer<typeof loginBodySchema>;
 export type RefreshBody = z.infer<typeof refreshBodySchema>;
