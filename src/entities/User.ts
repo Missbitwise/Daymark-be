@@ -8,6 +8,7 @@ import { Task } from "./Task.js";
 
 @Index("uq_users_email_lower", { synchronize: false })
 @Index("uq_users_username_lower", { synchronize: false })
+@Index("uq_users_google_id", ["google_id"], { unique: true })
 @Entity({ name: "users" })
 export class User {
   @PrimaryGeneratedColumn()
@@ -16,11 +17,14 @@ export class User {
   @Column({ type: "varchar", length: 255 })
   email!: string;
 
+  @Column({ type: "varchar", length: 255, nullable: true })
+  google_id!: string | null;
+
   @Column({ type: "varchar", length: 32, nullable: true })
   username!: string | null;
 
-  @Column({ type: "varchar", length: 255 })
-  password_hash!: string;
+  @Column({ type: "varchar", length: 255, nullable: true })
+  password_hash!: string | null;
 
   @Column({ type: "varchar", length: 100, nullable: true })
   first_name!: string | null;
