@@ -18,6 +18,16 @@ const desktopApi: DesktopApi = {
   dismissReminder: () => ipcRenderer.invoke("desktop:dismiss-reminder"),
   snoozeReminder: () => ipcRenderer.invoke("desktop:snooze-reminder"),
   openMainWindow: () => ipcRenderer.invoke("desktop:open-main-window"),
+  onRemindersUpdated: (listener) => {
+    const handler = (_event: Electron.IpcRendererEvent, reminders: Parameters<typeof listener>[0]) => listener(reminders);
+    ipcRenderer.on("desktop:reminders-updated", handler);
+    return () => ipcRenderer.removeListener("desktop:reminders-updated", handler);
+  },
+  onSessionExpired: (listener) => {
+    const handler = () => listener();
+    ipcRenderer.on("desktop:session-expired", handler);
+    return () => ipcRenderer.removeListener("desktop:session-expired", handler);
+  },
 };
 
 contextBridge.exposeInMainWorld("productivityDesktop", desktopApi);
