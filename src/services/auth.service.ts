@@ -72,6 +72,20 @@ export class GoogleConfigurationError extends Error {
   constructor() { super("Google authentication is not configured"); this.name = "GoogleConfigurationError"; }
 }
 
+export class AccountNotFoundError extends Error {
+  constructor() {
+    super("No account was found with this email. Create an account first, or use Google if you registered with Google.");
+    this.name = "AccountNotFoundError";
+  }
+}
+
+export class GooglePasswordLoginError extends Error {
+  constructor() {
+    super("This account uses Google sign-in and does not have a password. Continue with Google.");
+    this.name = "GooglePasswordLoginError";
+  }
+}
+
 function toPublicUser(user: User): PublicUser {
   return {
     id: user.id,
@@ -209,7 +223,9 @@ export async function registerUser(input: RegisterBody): Promise<AuthResult> {
 export async function loginUser(input: LoginBody): Promise<AuthResult | null> {
   const repository = appDataSource.getRepository(User);
   const user = await repository.findOne({ where: { email: input.email } });
-  if (!user?.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) return null;
+  if (!user) throw new AccountNotFoundError();
+  if (!user.password_hash && user.google_id) throw new GooglePasswordLoginError();
+  if (!user.password_hash || !(await bcrypt.compare(input.password, user.password_hash))) return null;
 
   return appDataSource.transaction(async (manager) => {
     const currentUser = await lockUser(manager, user.id);
