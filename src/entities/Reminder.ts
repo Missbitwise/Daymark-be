@@ -14,6 +14,9 @@ export class Reminder {
   @PrimaryGeneratedColumn()
   id!: number;
 
+  @Column({ type: "varchar", length: 255, default: "Reminder" })
+  title!: string;
+
   @Column({ type: "int" })
   user_id!: number;
 
