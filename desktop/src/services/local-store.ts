@@ -5,6 +5,7 @@ import type { ActiveSoundReminder, DeliveryMode, DesktopSettings } from "../shar
 
 interface LocalState {
   accountUserId: number | null;
+  apiOriginConfigured: boolean;
   settings: DesktopSettings;
   deliveryModes: Record<string, DeliveryMode>;
   handled: Record<string, number>;
@@ -12,10 +13,11 @@ interface LocalState {
   activeSound: ActiveSoundReminder | null;
 }
 
-const defaultState = (): LocalState => ({
+const defaultState = (apiOrigin: string): LocalState => ({
   accountUserId: null,
+  apiOriginConfigured: false,
   settings: {
-    apiOrigin: "http://localhost:3000",
+    apiOrigin,
     soundFilePath: null,
     ringingDurationSeconds: 60,
     launchAtStartup: false,
@@ -31,7 +33,11 @@ export class LocalStore {
   private readonly directory = app.getPath("userData");
   private readonly statePath = path.join(this.directory, "desktop-state.json");
   private readonly secretPath = path.join(this.directory, "auth.enc");
-  private state: LocalState = defaultState();
+  private state: LocalState;
+
+  constructor(private readonly defaultApiOrigin: string) {
+    this.state = defaultState(defaultApiOrigin);
+  }
 
   async load(): Promise<void> {
     await mkdir(this.directory, { recursive: true });
@@ -39,10 +45,18 @@ export class LocalStore {
       const parsed: unknown = JSON.parse(await readFile(this.statePath, "utf8"));
       if (typeof parsed === "object" && parsed !== null) {
         const stored = parsed as Partial<LocalState>;
+        const storedApiOrigin = stored.settings?.apiOrigin;
+        const apiOriginConfigured = stored.apiOriginConfigured
+          ?? (storedApiOrigin !== undefined && storedApiOrigin !== "http://localhost:3000");
         this.state = {
-          ...defaultState(),
+          ...defaultState(this.defaultApiOrigin),
           ...stored,
-          settings: { ...defaultState().settings, ...stored.settings },
+          apiOriginConfigured,
+          settings: {
+            ...defaultState(this.defaultApiOrigin).settings,
+            ...stored.settings,
+            apiOrigin: apiOriginConfigured && storedApiOrigin ? storedApiOrigin : this.defaultApiOrigin,
+          },
           deliveryModes: stored.deliveryModes ?? {},
           handled: stored.handled ?? {},
           snoozedUntil: stored.snoozedUntil ?? {},
@@ -50,7 +64,7 @@ export class LocalStore {
         };
       }
     } catch {
-      this.state = defaultState();
+      this.state = defaultState(this.defaultApiOrigin);
     }
     await this.persist();
   }
@@ -72,6 +86,7 @@ export class LocalStore {
 
   async updateSettings(update: Partial<DesktopSettings>): Promise<DesktopSettings> {
     this.state.settings = { ...this.state.settings, ...update };
+    if (update.apiOrigin !== undefined) this.state.apiOriginConfigured = true;
     await this.persist();
     return this.getSettings();
   }
@@ -86,8 +101,14 @@ export class LocalStore {
   }
 
   async retainReminderIds(ids: Set<number>): Promise<void> {
-    for (const id of Object.keys(this.state.deliveryModes)) if (!ids.has(Number(id))) delete this.state.deliveryModes[id];
-    await this.persist();
+    let changed = false;
+    for (const id of Object.keys(this.state.deliveryModes)) {
+      if (!ids.has(Number(id))) {
+        delete this.state.deliveryModes[id];
+        changed = true;
+      }
+    }
+    if (changed) await this.persist();
   }
 
   isHandled(key: string): boolean {
