@@ -13,3 +13,7 @@ artifacts/
 .env
 .env.*.local
 *.log
+
+# Local code-signing certificates and private keys
+*.pfx
+*.p12
