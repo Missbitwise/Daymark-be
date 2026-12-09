@@ -9,18 +9,20 @@
   "main": "dist/main.js",
   "scripts": {
     "install:runtime": "install-electron",
-    "build": "tsc -p tsconfig.json",
+    "build": "tsc -p tsconfig.json && node scripts/write-backend-config.mjs --development",
     "start": "npm run build && electron .",
     "dev": "npm run build && electron .",
     "watch": "tsc -p tsconfig.json --watch",
-    "dist:win": "npm run build && electron-builder --win nsis",
+    "dist:win": "npm run build && node scripts/write-backend-config.mjs --production && electron-builder --win nsis",
+    "dist:msix": "npm run build && node scripts/write-backend-config.mjs --production && node node_modules/electron-builder-msix/cli.js --config electron-builder.msix.json --win msix --x64 --publish never",
     "pack:win": "npm run build && electron-builder --win dir"
   },
   "devDependencies": {
     "@types/node": "^26.6.6",
     "electron": "^45.3.3",
-    "typescript": "^7.0.2",
-    "electron-builder": "^26.0.12"
+    "electron-builder": "26.18.0",
+    "electron-builder-msix": "npm:electron-builder@27.0.0-alpha.17",
+    "typescript": "^7.0.2"
   },
   "build": {
     "appId": "com.productivity.reminders",
@@ -34,7 +36,9 @@
       "package.json"
     ],
     "win": {
-      "target": ["nsis"]
+      "target": [
+        "nsis"
+      ]
     },
     "nsis": {
       "oneClick": false,
