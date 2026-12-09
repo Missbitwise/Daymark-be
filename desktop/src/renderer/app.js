@@ -33,7 +33,7 @@ function renderReminders() {
     card.className = "reminder-card";
     const detail = document.createElement("div");
     const title = document.createElement("strong");
-    title.textContent = reminder.task_id === null ? "Standalone reminder" : `Task ${reminder.task_id} reminder`;
+    title.textContent = reminder.title || (reminder.task_id === null ? "Reminder" : `Task ${reminder.task_id} reminder`);
     const time = document.createElement("p");
     time.className = "muted";
     time.textContent = formatSchedule(reminder.scheduled_at);
@@ -67,11 +67,23 @@ function renderReminders() {
 }
 
 async function sync() {
+  const button = $("#sync-button");
+  button.disabled = true;
   try {
     reminders = await api.syncReminders();
     renderReminders();
   } catch (error) {
+    const state = await api.getState().catch(() => null);
+    if (state && !state.user) {
+      reminders = [];
+      renderReminders();
+      setPanelState(false);
+      showMessage("Your session expired. Please sign in again.", true);
+      return;
+    }
     showMessage(error.message, true);
+  } finally {
+    button.disabled = false;
   }
 }
 
@@ -82,11 +94,14 @@ async function loadState() {
     $("#ring-duration").value = String(state.settings.ringingDurationSeconds);
     $("#snooze-duration").value = String(state.settings.snoozeMinutes);
     $("#launch-startup").checked = state.settings.launchAtStartup;
+    $("#launch-startup-setting").classList.toggle("hidden", state.isMsixPackage);
+    $("#launch-startup-msix-note").classList.toggle("hidden", !state.isMsixPackage);
     $("#sound-name").textContent = state.settings.soundFilePath?.split(/[\\/]/).at(-1) ?? "No sound selected";
     setPanelState(Boolean(state.user));
     if (state.user) {
       $("#account-name").textContent = state.user.first_name ? `Hello, ${state.user.first_name}` : "Your account";
       $("#account-email").textContent = state.user.email;
+      $("#connected-backend").textContent = state.settings.apiOrigin;
       await sync();
     }
   } catch (error) {
@@ -99,11 +114,12 @@ $("#login-form").addEventListener("submit", async (event) => {
   const button = event.currentTarget.querySelector("button[type=submit]");
   button.disabled = true;
   try {
-    await api.setApiOrigin($("#api-origin").value);
+    const updatedSettings = await api.setApiOrigin($("#api-origin").value);
     const user = await api.login($("#email").value, $("#password").value);
     $("#password").value = "";
     $("#account-name").textContent = user.first_name ? `Hello, ${user.first_name}` : "Your account";
     $("#account-email").textContent = user.email;
+    $("#connected-backend").textContent = updatedSettings.apiOrigin;
     setPanelState(true);
     await sync();
     showMessage("Signed in. Reminder sync is running in the background.");
@@ -170,5 +186,15 @@ $("#launch-startup").addEventListener("change", async (event) => {
   }
 });
 
+api.onRemindersUpdated((updated) => {
+  reminders = updated;
+  renderReminders();
+});
+api.onSessionExpired(() => {
+  reminders = [];
+  renderReminders();
+  setPanelState(false);
+  showMessage("Your session expired. Please sign in again.", true);
+});
+
 void loadState();
-setInterval(() => { if (!$("#login-panel").classList.contains("hidden")) return; void sync(); }, 30_000);
