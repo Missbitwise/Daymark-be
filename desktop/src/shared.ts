@@ -3,6 +3,7 @@ export type ReminderStatus = "scheduled" | "sent" | "cancelled";
 
 export interface DesktopReminder {
   id: number;
+  title?: string;
   task_id: number | null;
   scheduled_at: string;
   status: ReminderStatus;
@@ -26,13 +27,14 @@ export interface DesktopSettings {
 
 export interface ActiveSoundReminder {
   reminderId: number;
+  title?: string;
   scheduledAt: string;
   taskId: number | null;
   startedAt: number;
 }
 
 export interface DesktopApi {
-  getState(): Promise<{ user: PublicDesktopUser | null; settings: DesktopSettings }>;
+  getState(): Promise<{ user: PublicDesktopUser | null; settings: DesktopSettings; isMsixPackage: boolean }>;
   setApiOrigin(apiOrigin: string): Promise<DesktopSettings>;
   login(email: string, password: string): Promise<PublicDesktopUser>;
   logout(): Promise<void>;
@@ -48,6 +50,8 @@ export interface DesktopApi {
   dismissReminder(): Promise<void>;
   snoozeReminder(): Promise<void>;
   openMainWindow(): Promise<void>;
+  onRemindersUpdated(listener: (reminders: DesktopReminder[]) => void): () => void;
+  onSessionExpired(listener: () => void): () => void;
 }
 
 declare global {
