@@ -50,6 +50,7 @@ export async function createReminder(userId: number, input: CreateReminderBody):
 
     return manager.getRepository(Reminder).save(manager.getRepository(Reminder).create({
       user_id: userId,
+      title: input.title,
       task_id: input.task_id ?? null,
       routine_id: null,
       scheduled_at: new Date(input.scheduled_at),
@@ -90,6 +91,7 @@ export async function updateReminderForUser(
     if (input.task_id !== undefined && input.task_id !== null) {
       await assertTaskBelongsToUser(manager, userId, input.task_id);
     }
+    if (input.title !== undefined) reminder.title = input.title;
     if (input.task_id !== undefined) reminder.task_id = input.task_id;
     if (input.scheduled_at !== undefined) reminder.scheduled_at = new Date(input.scheduled_at);
     statusFields(reminder, input.status);
