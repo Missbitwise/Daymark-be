@@ -9,6 +9,7 @@ export interface StoredAuth {
 export interface ApiReminder {
   id: number;
   user_id: number;
+  title?: string;
   task_id: number | null;
   scheduled_at: string;
   status: "scheduled" | "sent" | "cancelled";
@@ -17,6 +18,16 @@ export interface ApiReminder {
 interface TokenResponse {
   accessToken: string;
   refreshToken: string;
+}
+
+export class BackendHttpError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "BackendHttpError";
+  }
 }
 
 export class BackendClient {
@@ -42,7 +53,12 @@ export class BackendClient {
     const serialized = await this.readSecrets();
     if (!serialized) return;
     try {
-      this.auth = JSON.parse(serialized) as StoredAuth;
+      const parsed = JSON.parse(serialized) as Partial<StoredAuth>;
+      if (!parsed || typeof parsed.accessToken !== "string" || typeof parsed.refreshToken !== "string" || !parsed.user?.id) {
+        await this.clearStoredSecrets();
+        return;
+      }
+      this.auth = parsed as StoredAuth;
     } catch {
       await this.clearStoredSecrets();
     }
@@ -85,7 +101,7 @@ export class BackendClient {
       await this.refresh();
       response = await this.fetchWithToken(route, init);
     }
-    if (!response.ok) throw new Error(`Backend request failed (${response.status})`);
+    if (!response.ok) throw await toBackendHttpError(response);
     if (response.status === 204) return undefined as T;
     return response.json() as Promise<T>;
   }
@@ -115,10 +131,13 @@ export class BackendClient {
         });
         this.auth = { ...this.auth, ...tokens };
         await this.persistAuth();
-      } catch {
-        this.auth = null;
-        await this.clearStoredSecrets();
-        throw new Error("Your session expired. Please sign in again.");
+      } catch (error) {
+        if (error instanceof BackendHttpError && (error.status === 400 || error.status === 401)) {
+          this.auth = null;
+          await this.clearStoredSecrets();
+          throw new Error("Your session expired. Please sign in again.");
+        }
+        throw error instanceof Error ? error : new Error("Unable to reach the backend to refresh your session.");
       }
     })();
     try {
@@ -138,16 +157,18 @@ export class BackendClient {
       headers: { Accept: "application/json", "Content-Type": "application/json", "X-Client-Type": "productivity-desktop", ...init.headers },
       signal: AbortSignal.timeout(15_000),
     });
-    if (!response.ok) {
-      let message = `Backend request failed (${response.status})`;
-      try {
-        const body = await response.json() as { error?: string };
-        if (body.error) message = body.error;
-      } catch { /* Keep the generic response message. */ }
-      throw new Error(message);
-    }
+    if (!response.ok) throw await toBackendHttpError(response);
     return response.json() as Promise<T>;
   }
+}
+
+async function toBackendHttpError(response: Response): Promise<BackendHttpError> {
+  let message = `Backend request failed (${response.status})`;
+  try {
+    const body = await response.json() as { error?: string };
+    if (body.error) message = body.error;
+  } catch { /* Keep the generic response message. */ }
+  return new BackendHttpError(response.status, message);
 }
 
 export function validateApiOrigin(value: string): string {
