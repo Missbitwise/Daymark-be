@@ -1,26 +1,45 @@
 import type { ApiReminder, BackendClient } from "./backend-client.js";
-import type { ActiveSoundReminder, DesktopReminder } from "../shared.js";
-import { LocalStore } from "./local-store.js";
-import { Notification } from "electron";
+import type { ActiveSoundReminder, DeliveryMode, DesktopReminder, DesktopSettings } from "../shared.js";
 
 const SYNC_INTERVAL_MS = 20_000;
+
+export interface ReminderStore {
+  retainReminderIds(ids: Set<number>): Promise<void>;
+  getActiveSound(): ActiveSoundReminder | null;
+  setActiveSound(reminder: ActiveSoundReminder | null): Promise<void>;
+  isHandled(key: string): boolean;
+  markHandled(key: string): Promise<void>;
+  getSnoozedUntil(key: string): number | undefined;
+  snooze(key: string, until: number): Promise<void>;
+  clearSnooze(key: string): Promise<void>;
+  getDeliveryMode(reminderId: number): DeliveryMode;
+  getSettings(): Pick<DesktopSettings, "ringingDurationSeconds" | "snoozeMinutes">;
+}
 
 export class ReminderScheduler {
   private timer: NodeJS.Timeout | null = null;
   private ringTimer: NodeJS.Timeout | null = null;
-  private isSyncing = false;
+  private syncInFlight: Promise<DesktopReminder[]> | null = null;
   private shownSoundKey: string | null = null;
   private onSoundDue: (reminder: ActiveSoundReminder) => void = () => undefined;
   private onSoundEnd: () => void = () => undefined;
+  private onRemindersUpdated: (reminders: DesktopReminder[]) => void = () => undefined;
+  private onSessionExpired: () => void = () => undefined;
 
   constructor(
-    private readonly backend: BackendClient,
-    private readonly store: LocalStore,
+    private readonly backend: Pick<BackendClient, "getUser" | "listReminders" | "markSent">,
+    private readonly store: ReminderStore,
+    private readonly showNormalNotification: (reminder: ApiReminder) => Promise<boolean> = async () => false,
   ) {}
 
   setSoundHandlers(onDue: (reminder: ActiveSoundReminder) => void, onEnd: () => void): void {
     this.onSoundDue = onDue;
     this.onSoundEnd = onEnd;
+  }
+
+  setSyncHandlers(onUpdated: (reminders: DesktopReminder[]) => void, onSessionExpired: () => void): void {
+    this.onRemindersUpdated = onUpdated;
+    this.onSessionExpired = onSessionExpired;
   }
 
   start(): void {
@@ -38,9 +57,21 @@ export class ReminderScheduler {
     this.onSoundEnd();
   }
 
-  async syncNow(): Promise<DesktopReminder[]> {
-    if (this.isSyncing || !this.backend.getUser()) return [];
-    this.isSyncing = true;
+  syncNow(): Promise<DesktopReminder[]> {
+    if (!this.backend.getUser()) {
+      this.onSessionExpired();
+      return Promise.reject(new Error("Please sign in to synchronize reminders"));
+    }
+    if (this.syncInFlight) return this.syncInFlight;
+    const sync = this.performSync();
+    this.syncInFlight = sync;
+    void sync.finally(() => {
+      if (this.syncInFlight === sync) this.syncInFlight = null;
+    }).catch(() => undefined);
+    return sync;
+  }
+
+  private async performSync(): Promise<DesktopReminder[]> {
     try {
       const reminders = await this.backend.listReminders();
       const ids = new Set(reminders.map(({ id }) => id));
@@ -49,6 +80,7 @@ export class ReminderScheduler {
 
       const active = this.store.getActiveSound();
       const now = Date.now();
+      const dueNotifications: Array<{ reminder: ApiReminder; key: string }> = [];
       for (const reminder of reminders) {
         if (reminder.status !== "scheduled") continue;
         const key = executionKey(reminder);
@@ -62,20 +94,29 @@ export class ReminderScheduler {
           break;
         }
 
-        const shown = await this.showNormalNotification(reminder);
-        if (!shown) continue;
-        // Only consume the reminder after Electron confirms Windows displayed it.
-        await this.store.markHandled(key);
-        void this.backend.markSent(reminder.id).catch(() => undefined);
+        dueNotifications.push({ reminder, key });
       }
 
-      return reminders.map((reminder) => ({
+      if (dueNotifications.length > 0) {
+        await Promise.all(dueNotifications.map(async ({ reminder, key }) => {
+          const shown = await this.showNormalNotification(reminder);
+          if (!shown) return;
+          // Only consume the reminder after Electron confirms Windows displayed it.
+          await this.store.markHandled(key);
+          void this.backend.markSent(reminder.id).catch(() => undefined);
+        }));
+      }
+
+      const mapped = reminders.map((reminder) => ({
         ...reminder,
         delivery_mode: this.store.getDeliveryMode(reminder.id),
       }));
-    } finally {
-      this.isSyncing = false;
-    }
+      this.onRemindersUpdated(mapped);
+      return mapped;
+    } catch (error) {
+      if (!this.backend.getUser()) this.onSessionExpired();
+      throw error;
+    } finally { /* syncInFlight is cleared by syncNow after this promise settles. */ }
   }
 
   async dismissActiveSound(): Promise<void> {
@@ -117,6 +158,7 @@ export class ReminderScheduler {
   private async beginSoundReminder(reminder: ApiReminder, key: string): Promise<void> {
     const active: ActiveSoundReminder = {
       reminderId: reminder.id,
+      title: reminder.title,
       scheduledAt: reminder.scheduled_at,
       taskId: reminder.task_id,
       startedAt: Date.now(),
@@ -155,34 +197,6 @@ export class ReminderScheduler {
     this.onSoundEnd();
     void this.backend.markSent(active.reminderId).catch(() => undefined);
     void this.syncNow().catch(() => undefined);
-  }
-
-  private showNormalNotification(reminder: ApiReminder): Promise<boolean> {
-    if (!Notification.isSupported()) return Promise.resolve(false);
-    const body = reminder.task_id === null
-      ? "A scheduled reminder is due."
-      : `A reminder for task ${reminder.task_id} is due.`;
-    return new Promise((resolve) => {
-      let settled = false;
-      const finish = (shown: boolean) => {
-        if (settled) return;
-        settled = true;
-        resolve(shown);
-      };
-      try {
-        const notification = new Notification({ title: "Productivity reminder", body, silent: false });
-        notification.once("show", () => finish(true));
-        notification.once("failed", (_event, error) => {
-          console.error("Windows reminder notification failed:", error);
-          finish(false);
-        });
-        notification.show();
-        setTimeout(() => finish(false), 10_000).unref();
-      } catch (error) {
-        console.error("Windows reminder notification could not be created:", error);
-        finish(false);
-      }
-    });
   }
 }
 
