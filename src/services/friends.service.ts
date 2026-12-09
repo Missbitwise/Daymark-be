@@ -86,6 +86,7 @@ export async function searchUsers(userId: number, query: string) {
 }
 
 export async function getInvitationLink(userId: number) {
+  const appBaseUrl = (process.env.APP_BASE_URL ?? "http://localhost:3001").replace(/\/$/, "");
   return appDataSource.transaction(async (manager) => {
     const user = await manager.getRepository(User).findOne({ where: { id: userId }, lock: { mode: "pessimistic_write" } });
     if (!user) throw new FriendsError(404, "User not found");
@@ -93,7 +94,7 @@ export async function getInvitationLink(userId: number) {
     const existing = await repo.findOne({ where: { user_id: userId }, lock: { mode: "pessimistic_write" } });
     if (existing && !existing.revoked_at) {
       const token = decryptToken(existing.encrypted_token);
-      return { invitationLink: `${(process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "")}/invite/${token}` };
+      return { invitationLink: `${appBaseUrl}/invite/${token}` };
     }
     const token = randomBytes(32).toString("base64url");
     if (existing) {
@@ -103,7 +104,7 @@ export async function getInvitationLink(userId: number) {
     } else {
       await repo.save(repo.create({ id: randomUUID(), user_id: userId, token_hash: tokenHash(token), encrypted_token: encryptToken(token), revoked_at: null }));
     }
-    return { invitationLink: `${(process.env.APP_BASE_URL ?? "http://localhost:3000").replace(/\/$/, "")}/invite/${token}` };
+    return { invitationLink: `${appBaseUrl}/invite/${token}` };
   });
 }
 
