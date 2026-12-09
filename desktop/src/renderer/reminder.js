@@ -7,9 +7,8 @@ async function initialize() {
     await api.openMainWindow();
     return;
   }
-  document.querySelector("#reminder-title").textContent = active.taskId === null
-    ? "Your reminder is due"
-    : `Task ${active.taskId} reminder`;
+  document.querySelector("#reminder-title").textContent = active.title
+    || (active.taskId === null ? "Your reminder is due" : `Task ${active.taskId} reminder`);
   document.querySelector("#reminder-time").textContent = new Intl.DateTimeFormat(undefined, {
     dateStyle: "medium",
     timeStyle: "short",
