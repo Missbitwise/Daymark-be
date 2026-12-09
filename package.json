@@ -9,6 +9,7 @@
 "build": "tsc",
 "start": "node dist/server.js",
 "migration:up": "tsx ./node_modules/typeorm/cli.js migration:run -d src/config/database.ts",
+"migration:up:prod": "node ./node_modules/typeorm/cli.js migration:run -d dist/config/database.js",
 "migration:down": "tsx ./node_modules/typeorm/cli.js migration:revert -d src/config/database.ts",
 "migration:create": "tsx ./node_modules/typeorm/cli.js migration:generate -d src/config/database.ts src/migrations/GeneratedMigration",
 "migration:show": "tsx ./node_modules/typeorm/cli.js migration:show -d src/config/database.ts"
