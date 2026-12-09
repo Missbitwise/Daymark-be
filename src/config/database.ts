@@ -1,13 +1,21 @@
 import "dotenv/config";
 import "reflect-metadata";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import { DataSource } from "typeorm";
 import * as entities from "../entities/index.js";
+
+const currentFilePath = fileURLToPath(import.meta.url);
+const migrationsGlob = path.resolve(
+  path.dirname(currentFilePath),
+  `../migrations/*${path.extname(currentFilePath)}`,
+);
 
 export const appDataSource = new DataSource({
   type: "postgres",
   url: process.env.DATABASE_URL,
   entities: Object.values(entities),
-  migrations: ["src/migrations/*.ts"],
+  migrations: [migrationsGlob],
   migrationsTableName: "typeorm_migrations",
   migrationsTransactionMode: "each",
   synchronize: false,
