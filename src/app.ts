@@ -23,6 +23,7 @@ export const setDatabaseConnected = (connected: boolean) => {
 };
 
 app.disable("x-powered-by");
+app.set("trust proxy", 1);
 app.use(helmet());
 const allowedOrigins = getAllowedOrigins();
 app.use((request, response, next) => {
@@ -49,7 +50,11 @@ app.use(pinoHttp({
     res: (response: import("node:http").ServerResponse) => ({ statusCode: response.statusCode }),
   },
 }));
-app.use(rateLimit({ windowMs: 15 * 60 * 1000, limit: 100 }));
+app.use(rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 1000,
+  skip: (request) => request.path === "/health",
+}));
 
 app.get("/health", (_request, response) => {
   const status = databaseConnected ? "ok" : "unavailable";
