@@ -37,6 +37,10 @@ input:not([type=checkbox]), select { width: 100%; min-height: 40px; padding: 8px
 .reminder-card strong { font-size: 14px; }
 .reminder-card .muted { margin-top: 4px; }
 .reminder-card select { width: 170px; }
+.developer-settings { display: grid; gap: 12px; padding-top: 16px; border-top: 1px solid #edf0f6; }
+.developer-settings select { width: 170px; }
+.developer-actions { display: flex; justify-content: flex-end; }
+.secondary:disabled, .primary:disabled { opacity: .6; cursor: not-allowed; }
 .status { display: inline-block; margin-top: 7px; padding: 3px 8px; border-radius: 99px; color: #525c72; background: #eff1f6; font-size: 11px; text-transform: capitalize; }
 .status-scheduled { color: #805a00; background: #fff4d4; }
 .status-sent { color: #176d4b; background: #ddf6e9; }

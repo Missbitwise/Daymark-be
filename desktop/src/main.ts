@@ -2,8 +2,22 @@ import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, s
 import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ActiveSoundReminder, DeliveryMode, DesktopReminder, DesktopSettings } from "./shared.js";
+import type {
+  ActiveSoundReminder,
+  DeliveryMode,
+  DesktopEnvironment,
+  DesktopReminder,
+  DesktopRendererState,
+  DesktopSettings,
+} from "./shared.js";
 import { BackendClient, validateApiOrigin, type ApiReminder } from "./services/backend-client.js";
+import {
+  isOwnerEmail,
+  PRODUCTION_BACKEND_ORIGIN,
+  resolveDevelopmentOrigin,
+  resolveTargetForLogin,
+  resolveTargetForRestoredSession,
+} from "./services/environment.js";
 import { LocalStore } from "./services/local-store.js";
 import { ReminderScheduler } from "./services/reminder-scheduler.js";
 
@@ -21,18 +35,37 @@ if (process.platform === "win32") {
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
 
-const localBackendOrigin = "http://localhost:3000";
-function getBuildBackendOrigin(): string {
+interface BuildBackendConfig {
+  productionOrigin: string;
+  configuredDevelopmentOrigin: string | null;
+}
+
+function getBuildBackendConfig(): BuildBackendConfig {
   const configPath = path.join(app.getAppPath(), "dist", "backend-config.json");
+  const envDevOrigin = process.env.PRODUCTIVITY_DEV_BACKEND_URL?.trim();
+  const validatedEnvDevOrigin = envDevOrigin ? validateApiOrigin(envDevOrigin) : null;
   try {
     const config: unknown = JSON.parse(readFileSync(configPath, "utf8"));
     if (typeof config !== "object" || config === null || typeof (config as { apiOrigin?: unknown }).apiOrigin !== "string") {
       throw new Error("The packaged backend configuration is invalid");
     }
-    return validateApiOrigin((config as { apiOrigin: string }).apiOrigin);
+    const rawConfig = config as { apiOrigin: string; developmentApiOrigin?: unknown };
+    const productionOrigin = validateApiOrigin(rawConfig.apiOrigin);
+    const buildDevOrigin = typeof rawConfig.developmentApiOrigin === "string" && rawConfig.developmentApiOrigin.trim()
+      ? validateApiOrigin(rawConfig.developmentApiOrigin)
+      : null;
+    return {
+      productionOrigin,
+      configuredDevelopmentOrigin: validatedEnvDevOrigin ?? buildDevOrigin,
+    };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
-    if (!app.isPackaged && code === "ENOENT") return localBackendOrigin;
+    if (!app.isPackaged && code === "ENOENT") {
+      return {
+        productionOrigin: PRODUCTION_BACKEND_ORIGIN,
+        configuredDevelopmentOrigin: validatedEnvDevOrigin ?? "http://localhost:3000",
+      };
+    }
     if (code === "ENOENT") {
       throw new Error(`Packaged backend configuration is missing at ${configPath}`);
     }
@@ -42,9 +75,9 @@ function getBuildBackendOrigin(): string {
   }
 }
 
-function resolveStartupBackendOrigin(): string {
+function resolveStartupBackendConfig(): BuildBackendConfig {
   try {
-    return getBuildBackendOrigin();
+    return getBuildBackendConfig();
   } catch (error) {
     const message = error instanceof Error ? error.message : "Unknown backend configuration error";
     dialog.showErrorBox("Productivity Reminders failed to start", message);
@@ -53,10 +86,10 @@ function resolveStartupBackendOrigin(): string {
   }
 }
 
-const defaultBackendOrigin = resolveStartupBackendOrigin();
-const store = new LocalStore(defaultBackendOrigin);
+const buildBackendConfig = resolveStartupBackendConfig();
+const store = new LocalStore(buildBackendConfig.productionOrigin);
 const backend = new BackendClient(
-  defaultBackendOrigin,
+  buildBackendConfig.productionOrigin,
   () => store.loadSecrets(),
   (value) => store.saveSecrets(value),
   () => store.clearSecrets(),
@@ -234,38 +267,110 @@ async function setLaunchAtStartup(enabled: boolean): Promise<void> {
   createTray();
 }
 
-function registerIpc(): void {
-  ipcMain.handle("desktop:get-state", () => ({
-    user: backend.getUser(),
-    settings: store.getSettings(),
+function currentDevelopmentOrigin(): string | null {
+  return resolveDevelopmentOrigin(
+    buildBackendConfig.configuredDevelopmentOrigin,
+    store.getOwnerDevApiOrigin(),
+  );
+}
+
+function buildSanitizedSettings(): DesktopSettings {
+  const settings = store.getSettings();
+  if (!isOwnerEmail(backend.getUser()?.email)) {
+    settings.apiOrigin = buildBackendConfig.productionOrigin;
+  }
+  return settings;
+}
+
+function buildRendererState(): DesktopRendererState {
+  const user = backend.getUser();
+  const owner = isOwnerEmail(user?.email);
+  return {
+    user,
+    settings: buildSanitizedSettings(),
     isMsixPackage,
-  }));
-  ipcMain.handle("desktop:set-api-origin", async (_event, origin: unknown) => {
-    if (typeof origin !== "string") throw new Error("Backend URL is required");
-    if (backend.getUser()) throw new Error("Sign out before changing the backend URL");
-    const validated = validateApiOrigin(origin);
-    backend.setApiOrigin(validated);
-    return store.updateSettings({ apiOrigin: validated });
+    developerEnvironment: owner
+      ? {
+          current: store.getOwnerEnvironment(),
+          developmentOrigin: currentDevelopmentOrigin(),
+        }
+      : null,
+  };
+}
+
+function registerIpc(): void {
+  ipcMain.handle("desktop:get-state", () => buildRendererState());
+  ipcMain.handle("desktop:set-environment", async (_event, environment: unknown, developmentOrigin: unknown) => {
+    const currentUser = backend.getUser();
+    if (!currentUser || !isOwnerEmail(currentUser.email)) {
+      throw new Error("Only the product owner can switch environments");
+    }
+    if (environment !== "production" && environment !== "development") {
+      throw new Error("Invalid environment selection");
+    }
+
+    const nextEnvironment: DesktopEnvironment = environment;
+    let nextDevOrigin: string | undefined;
+    let targetOrigin = buildBackendConfig.productionOrigin;
+    if (nextEnvironment === "development") {
+      const candidateOrigin = typeof developmentOrigin === "string"
+        ? developmentOrigin.trim()
+        : currentDevelopmentOrigin() ?? "";
+      if (!candidateOrigin) {
+        throw new Error("Enter a development backend URL");
+      }
+      nextDevOrigin = validateApiOrigin(candidateOrigin);
+      targetOrigin = nextDevOrigin;
+    }
+
+    scheduler.stop();
+    try {
+      await backend.logout();
+    } catch {
+      // Best-effort server logout against the previous backend; local secrets are cleared in finally.
+    }
+    await store.clearAccountSessionData();
+    await store.setOwnerEnvironment(nextEnvironment, nextDevOrigin);
+    await store.setActiveApiOrigin(targetOrigin);
+    backend.setApiOrigin(targetOrigin);
+    return buildRendererState();
   });
   ipcMain.handle("desktop:login", async (_event, email: unknown, password: unknown) => {
     if (typeof email !== "string" || typeof password !== "string" || !email.trim() || !password) {
       throw new Error("Email and password are required");
     }
-    const user = await backend.login(email.trim(), password);
-    await store.useAccount(user.id);
+    const trimmedEmail = email.trim();
+    const target = resolveTargetForLogin(
+      trimmedEmail,
+      store.getOwnerEnvironment(),
+      buildBackendConfig.productionOrigin,
+      currentDevelopmentOrigin(),
+    );
+    if (target.resetOwnerEnvironment) {
+      await store.setOwnerEnvironment("production");
+    }
+    backend.setApiOrigin(target.apiOrigin);
+    const user = await backend.login(trimmedEmail, password);
+    await store.setActiveApiOrigin(target.apiOrigin);
+    await store.useAccount(user.id, target.apiOrigin);
     scheduler.start();
     return user;
   });
   ipcMain.handle("desktop:logout", async () => {
     scheduler.stop();
-    await backend.logout();
+    try {
+      await backend.logout();
+    } finally {
+      await store.setActiveApiOrigin(buildBackendConfig.productionOrigin);
+      backend.setApiOrigin(buildBackendConfig.productionOrigin);
+    }
   });
   ipcMain.handle("desktop:sync-reminders", async () => scheduler.syncNow());
   ipcMain.handle("desktop:set-delivery-mode", async (_event, id: unknown, mode: unknown) => {
     if (!Number.isSafeInteger(id) || (mode !== "notification" && mode !== "sound")) throw new Error("Invalid reminder delivery setting");
     await store.setDeliveryMode(id as number, mode as DeliveryMode);
   });
-  ipcMain.handle("desktop:get-settings", () => store.getSettings());
+  ipcMain.handle("desktop:get-settings", () => buildSanitizedSettings());
   ipcMain.handle("desktop:test-notification", async () => {
     if (!Notification.isSupported()) throw new Error("Windows notifications are not supported on this system");
     await new Promise<void>((resolve, reject) => {
@@ -364,9 +469,33 @@ app.on("before-quit", () => {
 
 void app.whenReady().then(async () => {
   await store.load();
-  backend.setApiOrigin(store.getSettings().apiOrigin);
   await backend.restore();
-  if (backend.getUser()) await store.useAccount(backend.getUser()!.id);
+  const restoredUser = backend.getUser();
+  if (restoredUser) {
+    const target = resolveTargetForRestoredSession(
+      restoredUser.email,
+      backend.getStoredAuthOrigin(),
+      store.getOwnerEnvironment(),
+      buildBackendConfig.productionOrigin,
+      currentDevelopmentOrigin(),
+    );
+    if (target.resetOwnerEnvironment) {
+      await store.setOwnerEnvironment("production");
+    }
+    if (!target.valid) {
+      await backend.clearSession();
+      await store.clearAccountSessionData();
+      await store.setActiveApiOrigin(buildBackendConfig.productionOrigin);
+      backend.setApiOrigin(buildBackendConfig.productionOrigin);
+    } else {
+      await store.setActiveApiOrigin(target.apiOrigin);
+      backend.setApiOrigin(target.apiOrigin);
+      await store.useAccount(restoredUser.id, target.apiOrigin);
+    }
+  } else {
+    await store.setActiveApiOrigin(buildBackendConfig.productionOrigin);
+    backend.setApiOrigin(buildBackendConfig.productionOrigin);
+  }
   registerIpc();
   await registerWindowsNotificationShortcut();
   createTray();

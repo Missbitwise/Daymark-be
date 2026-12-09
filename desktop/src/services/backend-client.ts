@@ -1,9 +1,13 @@
 import type { PublicDesktopUser } from "../shared.js";
+import { validateApiOrigin } from "./environment.js";
+
+export { validateApiOrigin };
 
 export interface StoredAuth {
   accessToken: string;
   refreshToken: string;
   user: PublicDesktopUser;
+  apiOrigin?: string;
 }
 
 export interface ApiReminder {
@@ -45,8 +49,21 @@ export class BackendClient {
     this.apiOrigin = validateApiOrigin(value);
   }
 
+  getApiOrigin(): string {
+    return this.apiOrigin;
+  }
+
+  getStoredAuthOrigin(): string | undefined {
+    return this.auth?.apiOrigin;
+  }
+
   getUser(): PublicDesktopUser | null {
     return this.auth?.user ?? null;
+  }
+
+  async clearSession(): Promise<void> {
+    this.auth = null;
+    await this.clearStoredSecrets();
   }
 
   async restore(): Promise<void> {
@@ -69,7 +86,12 @@ export class BackendClient {
       method: "POST",
       body: JSON.stringify({ email, password }),
     });
-    this.auth = { accessToken: result.accessToken, refreshToken: result.refreshToken, user: result.user };
+    this.auth = {
+      accessToken: result.accessToken,
+      refreshToken: result.refreshToken,
+      user: result.user,
+      apiOrigin: this.apiOrigin,
+    };
     await this.persistAuth();
     return result.user;
   }
@@ -169,19 +191,4 @@ async function toBackendHttpError(response: Response): Promise<BackendHttpError>
     if (body.error) message = body.error;
   } catch { /* Keep the generic response message. */ }
   return new BackendHttpError(response.status, message);
-}
-
-export function validateApiOrigin(value: string): string {
-  let url: URL;
-  try {
-    url = new URL(value.trim());
-  } catch {
-    throw new Error("Enter a valid backend URL");
-  }
-  const localHost = ["localhost", "127.0.0.1", "::1"].includes(url.hostname);
-  if (url.protocol !== "https:" && !(url.protocol === "http:" && localHost)) {
-    throw new Error("Use HTTPS for the backend URL (HTTP is allowed for localhost)");
-  }
-  url.pathname = url.pathname.replace(/\/+$/, "") || "/";
-  return url.toString().replace(/\/$/, "");
 }

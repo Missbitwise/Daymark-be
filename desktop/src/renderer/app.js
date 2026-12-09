@@ -2,6 +2,8 @@ const api = window.productivityDesktop;
 const $ = (selector) => document.querySelector(selector);
 let reminders = [];
 let messageTimer;
+let developerEnvState = null;
+let activeApiOrigin = "";
 
 function showMessage(message, isError = false) {
   const element = $("#message");
@@ -12,11 +14,56 @@ function showMessage(message, isError = false) {
   messageTimer = setTimeout(() => element.classList.add("hidden"), 5000);
 }
 
+function resetDeveloperEnvironmentControls() {
+  developerEnvState = null;
+  $("#developer-env-section").classList.add("hidden");
+  $("#environment-select").value = "production";
+  $("#dev-api-origin").value = "";
+  $("#dev-origin-row").classList.add("hidden");
+}
+
 function setPanelState(signedIn) {
   $("#login-panel").classList.toggle("hidden", signedIn);
   $("#account-panel").classList.toggle("hidden", !signedIn);
   $("#reminders-panel").classList.toggle("hidden", !signedIn);
   $("#sync-button").classList.toggle("hidden", !signedIn);
+  if (!signedIn) {
+    activeApiOrigin = "";
+    resetDeveloperEnvironmentControls();
+  }
+}
+
+function syncDeveloperUrlVisibility() {
+  const isDev = $("#environment-select").value === "development";
+  $("#dev-origin-row").classList.toggle("hidden", !isDev);
+}
+
+function updateApplyEnvironmentState() {
+  const button = $("#apply-environment-button");
+  if (!developerEnvState) {
+    button.disabled = true;
+    return;
+  }
+  const selected = $("#environment-select").value;
+  const devOrigin = $("#dev-api-origin").value.trim();
+  const unchanged = selected === developerEnvState.current
+    && (selected === "production" || (devOrigin !== "" && devOrigin === activeApiOrigin));
+  button.disabled = unchanged;
+}
+
+function renderDeveloperEnvironment(state) {
+  const section = $("#developer-env-section");
+  developerEnvState = state.developerEnvironment ?? null;
+  activeApiOrigin = state.settings.apiOrigin;
+  if (!developerEnvState) {
+    resetDeveloperEnvironmentControls();
+    return;
+  }
+  section.classList.remove("hidden");
+  $("#environment-select").value = developerEnvState.current;
+  $("#dev-api-origin").value = developerEnvState.developmentOrigin ?? "";
+  syncDeveloperUrlVisibility();
+  updateApplyEnvironmentState();
 }
 
 function formatSchedule(value) {
@@ -87,23 +134,27 @@ async function sync() {
   }
 }
 
+function applyState(state) {
+  $("#ring-duration").value = String(state.settings.ringingDurationSeconds);
+  $("#snooze-duration").value = String(state.settings.snoozeMinutes);
+  $("#launch-startup").checked = state.settings.launchAtStartup;
+  $("#launch-startup-setting").classList.toggle("hidden", state.isMsixPackage);
+  $("#launch-startup-msix-note").classList.toggle("hidden", !state.isMsixPackage);
+  $("#sound-name").textContent = state.settings.soundFilePath?.split(/[\\/]/).at(-1) ?? "No sound selected";
+  setPanelState(Boolean(state.user));
+  if (state.user) {
+    $("#account-name").textContent = state.user.first_name ? `Hello, ${state.user.first_name}` : "Your account";
+    $("#account-email").textContent = state.user.email;
+    $("#connected-backend").textContent = state.settings.apiOrigin;
+  }
+  renderDeveloperEnvironment(state);
+}
+
 async function loadState() {
   try {
     const state = await api.getState();
-    $("#api-origin").value = state.settings.apiOrigin;
-    $("#ring-duration").value = String(state.settings.ringingDurationSeconds);
-    $("#snooze-duration").value = String(state.settings.snoozeMinutes);
-    $("#launch-startup").checked = state.settings.launchAtStartup;
-    $("#launch-startup-setting").classList.toggle("hidden", state.isMsixPackage);
-    $("#launch-startup-msix-note").classList.toggle("hidden", !state.isMsixPackage);
-    $("#sound-name").textContent = state.settings.soundFilePath?.split(/[\\/]/).at(-1) ?? "No sound selected";
-    setPanelState(Boolean(state.user));
-    if (state.user) {
-      $("#account-name").textContent = state.user.first_name ? `Hello, ${state.user.first_name}` : "Your account";
-      $("#account-email").textContent = state.user.email;
-      $("#connected-backend").textContent = state.settings.apiOrigin;
-      await sync();
-    }
+    applyState(state);
+    if (state.user) await sync();
   } catch (error) {
     showMessage(error.message, true);
   }
@@ -114,19 +165,41 @@ $("#login-form").addEventListener("submit", async (event) => {
   const button = event.currentTarget.querySelector("button[type=submit]");
   button.disabled = true;
   try {
-    const updatedSettings = await api.setApiOrigin($("#api-origin").value);
-    const user = await api.login($("#email").value, $("#password").value);
+    await api.login($("#email").value, $("#password").value);
     $("#password").value = "";
-    $("#account-name").textContent = user.first_name ? `Hello, ${user.first_name}` : "Your account";
-    $("#account-email").textContent = user.email;
-    $("#connected-backend").textContent = updatedSettings.apiOrigin;
-    setPanelState(true);
+    const state = await api.getState();
+    applyState(state);
     await sync();
     showMessage("Signed in. Reminder sync is running in the background.");
   } catch (error) {
     showMessage(error.message, true);
   } finally {
     button.disabled = false;
+  }
+});
+
+$("#environment-select").addEventListener("change", () => {
+  syncDeveloperUrlVisibility();
+  updateApplyEnvironmentState();
+});
+$("#dev-api-origin").addEventListener("input", () => updateApplyEnvironmentState());
+$("#apply-environment-button").addEventListener("click", async () => {
+  const button = $("#apply-environment-button");
+  const environment = $("#environment-select").value;
+  const devOrigin = $("#dev-api-origin").value.trim();
+  button.disabled = true;
+  try {
+    const nextState = await api.setEnvironment(
+      environment,
+      environment === "development" ? devOrigin : undefined,
+    );
+    reminders = [];
+    renderReminders();
+    applyState(nextState);
+    showMessage(`Switched to ${environment === "development" ? "Development" : "Production"}. Please sign in.`);
+  } catch (error) {
+    showMessage(error.message, true);
+    updateApplyEnvironmentState();
   }
 });
 

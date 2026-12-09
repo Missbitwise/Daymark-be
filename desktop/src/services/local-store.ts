@@ -1,11 +1,14 @@
 import { app, safeStorage } from "electron";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ActiveSoundReminder, DeliveryMode, DesktopSettings } from "../shared.js";
+import type { ActiveSoundReminder, DeliveryMode, DesktopEnvironment, DesktopSettings } from "../shared.js";
+import { validateApiOrigin } from "./environment.js";
 
 interface LocalState {
   accountUserId: number | null;
-  apiOriginConfigured: boolean;
+  accountApiOrigin: string | null;
+  ownerEnvironment: DesktopEnvironment;
+  ownerDevApiOrigin: string | null;
   settings: DesktopSettings;
   deliveryModes: Record<string, DeliveryMode>;
   handled: Record<string, number>;
@@ -15,7 +18,9 @@ interface LocalState {
 
 const defaultState = (apiOrigin: string): LocalState => ({
   accountUserId: null,
-  apiOriginConfigured: false,
+  accountApiOrigin: null,
+  ownerEnvironment: "production",
+  ownerDevApiOrigin: null,
   settings: {
     apiOrigin,
     soundFilePath: null,
@@ -28,6 +33,15 @@ const defaultState = (apiOrigin: string): LocalState => ({
   snoozedUntil: {},
   activeSound: null,
 });
+
+function parseOptionalOrigin(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  try {
+    return validateApiOrigin(value);
+  } catch {
+    return null;
+  }
+}
 
 export class LocalStore {
   private readonly directory = app.getPath("userData");
@@ -45,17 +59,16 @@ export class LocalStore {
       const parsed: unknown = JSON.parse(await readFile(this.statePath, "utf8"));
       if (typeof parsed === "object" && parsed !== null) {
         const stored = parsed as Partial<LocalState>;
-        const storedApiOrigin = stored.settings?.apiOrigin;
-        const apiOriginConfigured = stored.apiOriginConfigured
-          ?? (storedApiOrigin !== undefined && storedApiOrigin !== "http://localhost:3000");
         this.state = {
           ...defaultState(this.defaultApiOrigin),
           ...stored,
-          apiOriginConfigured,
+          accountApiOrigin: typeof stored.accountApiOrigin === "string" ? stored.accountApiOrigin : null,
+          ownerEnvironment: stored.ownerEnvironment === "development" ? "development" : "production",
+          ownerDevApiOrigin: parseOptionalOrigin(stored.ownerDevApiOrigin),
           settings: {
             ...defaultState(this.defaultApiOrigin).settings,
             ...stored.settings,
-            apiOrigin: apiOriginConfigured && storedApiOrigin ? storedApiOrigin : this.defaultApiOrigin,
+            apiOrigin: this.defaultApiOrigin,
           },
           deliveryModes: stored.deliveryModes ?? {},
           handled: stored.handled ?? {},
@@ -73,20 +86,53 @@ export class LocalStore {
     return { ...this.state.settings };
   }
 
-  async useAccount(userId: number): Promise<void> {
-    if (this.state.accountUserId !== userId) {
-      this.state.accountUserId = userId;
-      this.state.deliveryModes = {};
-      this.state.handled = {};
-      this.state.snoozedUntil = {};
-      this.state.activeSound = null;
+  getOwnerEnvironment(): DesktopEnvironment {
+    return this.state.ownerEnvironment;
+  }
+
+  getOwnerDevApiOrigin(): string | null {
+    return this.state.ownerDevApiOrigin;
+  }
+
+  async setOwnerEnvironment(environment: DesktopEnvironment, devApiOrigin?: string | null): Promise<void> {
+    this.state.ownerEnvironment = environment;
+    if (devApiOrigin !== undefined) {
+      this.state.ownerDevApiOrigin = devApiOrigin ? validateApiOrigin(devApiOrigin) : null;
+    }
+    await this.persist();
+  }
+
+  async setActiveApiOrigin(apiOrigin: string): Promise<DesktopSettings> {
+    const validated = validateApiOrigin(apiOrigin);
+    this.state.settings = { ...this.state.settings, apiOrigin: validated };
+    await this.persist();
+    return this.getSettings();
+  }
+
+  private resetAccountFields(userId: number | null, apiOrigin: string | null): void {
+    this.state.accountUserId = userId;
+    this.state.accountApiOrigin = apiOrigin;
+    this.state.deliveryModes = {};
+    this.state.handled = {};
+    this.state.snoozedUntil = {};
+    this.state.activeSound = null;
+  }
+
+  async clearAccountSessionData(): Promise<void> {
+    this.resetAccountFields(null, null);
+    await this.persist();
+  }
+
+  async useAccount(userId: number, apiOrigin?: string): Promise<void> {
+    const targetOrigin = apiOrigin ?? this.state.settings.apiOrigin;
+    if (this.state.accountUserId !== userId || this.state.accountApiOrigin !== targetOrigin) {
+      this.resetAccountFields(userId, targetOrigin);
       await this.persist();
     }
   }
 
   async updateSettings(update: Partial<DesktopSettings>): Promise<DesktopSettings> {
     this.state.settings = { ...this.state.settings, ...update };
-    if (update.apiOrigin !== undefined) this.state.apiOriginConfigured = true;
     await this.persist();
     return this.getSettings();
   }

@@ -20,7 +20,6 @@
       <h2>Sign in</h2>
       <p class="muted">Sign in with your Productivity account. Your session tokens are encrypted by Windows and stay in this app.</p>
       <form id="login-form" class="form">
-        <label>Backend URL<input id="api-origin" type="url" value="http://localhost:3000" required autocomplete="url" /></label>
         <label>Email<input id="email" type="email" required autocomplete="username" /></label>
         <label>Password<input id="password" type="password" required autocomplete="current-password" /></label>
         <button class="primary" type="submit">Sign in</button>
@@ -37,6 +36,17 @@
         <label>Snooze duration <span class="inline-control"><input id="snooze-duration" type="number" min="1" max="60" /> minutes</span></label>
         <label id="launch-startup-setting" class="check-row"><input id="launch-startup" type="checkbox" /> Launch when Windows starts</label>
         <p id="launch-startup-msix-note" class="muted hidden">Manage startup for this Store app in Windows Settings under Apps &gt; Startup.</p>
+        <div id="developer-env-section" class="developer-settings hidden">
+          <div class="setting-row">
+            <div><strong>Developer environment</strong><p class="muted">Owner-only backend target. Switching requires signing in again.</p></div>
+            <select id="environment-select" aria-label="Developer environment">
+              <option value="production">Production</option>
+              <option value="development">Development</option>
+            </select>
+          </div>
+          <label id="dev-origin-row" class="hidden">Development backend URL<input id="dev-api-origin" type="url" placeholder="Enter development backend URL" autocomplete="off" /></label>
+          <div class="developer-actions"><button id="apply-environment-button" class="secondary" type="button">Switch environment</button></div>
+        </div>
       </div>
     </section>
 

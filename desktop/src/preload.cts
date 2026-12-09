@@ -3,7 +3,8 @@ import type { DesktopApi } from "./shared.js";
 
 const desktopApi: DesktopApi = {
   getState: () => ipcRenderer.invoke("desktop:get-state"),
-  setApiOrigin: (apiOrigin) => ipcRenderer.invoke("desktop:set-api-origin", apiOrigin),
+  setEnvironment: (environment, developmentOrigin) =>
+    ipcRenderer.invoke("desktop:set-environment", environment, developmentOrigin),
   login: (email, password) => ipcRenderer.invoke("desktop:login", email, password),
   logout: () => ipcRenderer.invoke("desktop:logout"),
   syncReminders: () => ipcRenderer.invoke("desktop:sync-reminders"),
