@@ -9,7 +9,7 @@ function cookieOptions(maxAge: number): CookieOptions {
   const configuredSameSite = process.env.AUTH_COOKIE_SAME_SITE?.toLowerCase();
   const sameSite: "lax" | "strict" | "none" = configuredSameSite === "strict" || configuredSameSite === "none"
     ? configuredSameSite
-    : "lax";
+    : process.env.NODE_ENV === "production" ? "none" : "lax";
   return {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production" || sameSite === "none",
