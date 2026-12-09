@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from "express";
-import { EmailAlreadyExistsError, GoogleAccountConflictError, GoogleConfigurationError, GoogleCredentialError, UsernameAlreadyExistsError, loginUser, loginWithGoogle, logoutUser, RefreshTokenError, registerUser, rotateRefreshToken } from "../services/auth.service.js";
+import { AccountNotFoundError, EmailAlreadyExistsError, GoogleAccountConflictError, GoogleConfigurationError, GoogleCredentialError, GooglePasswordLoginError, UsernameAlreadyExistsError, loginUser, loginWithGoogle, logoutUser, RefreshTokenError, registerUser, rotateRefreshToken } from "../services/auth.service.js";
 import { googleBodySchema, loginBodySchema, refreshBodySchema, registerBodySchema } from "../validators/auth.validator.js";
 import { clearAuthCookies, isDesktopTokenClient, readCookie, REFRESH_COOKIE, setAuthCookies } from "../config/auth-cookies.js";
 
@@ -43,6 +43,24 @@ export async function login(request: Request, response: Response, next: NextFunc
     setAuthCookies(response, result);
     response.status(200).json(isDesktopTokenClient(request) ? result : { user: result.user });
   } catch (error) {
+    if (error instanceof AccountNotFoundError) {
+      response.status(401).json({
+        error: isDesktopTokenClient(request)
+          ? "No account was found with this email. Create an account on the website first."
+          : error.message,
+        code: "ACCOUNT_NOT_FOUND",
+      });
+      return;
+    }
+    if (error instanceof GooglePasswordLoginError) {
+      response.status(401).json({
+        error: isDesktopTokenClient(request)
+          ? "This account uses Google sign-in. The desktop app currently supports email and password sign-in only."
+          : error.message,
+        code: "GOOGLE_SIGN_IN_REQUIRED",
+      });
+      return;
+    }
     next(error);
   }
 }
