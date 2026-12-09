@@ -1,30 +1,93 @@
 import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, Notification, shell, Tray, type OpenDialogOptions } from "electron";
+import { readFileSync } from "node:fs";
 import { mkdir, readFile } from "node:fs/promises";
 import path from "node:path";
-import type { ActiveSoundReminder, DeliveryMode, DesktopSettings } from "./shared.js";
-import { BackendClient, validateApiOrigin } from "./services/backend-client.js";
+import type { ActiveSoundReminder, DeliveryMode, DesktopReminder, DesktopSettings } from "./shared.js";
+import { BackendClient, validateApiOrigin, type ApiReminder } from "./services/backend-client.js";
 import { LocalStore } from "./services/local-store.js";
 import { ReminderScheduler } from "./services/reminder-scheduler.js";
 
 app.commandLine.appendSwitch("autoplay-policy", "no-user-gesture-required");
-const notificationAppUserModelId = app.isPackaged ? "com.productivity.reminders" : process.execPath;
+const isMsixPackage = process.platform === "win32" && process.windowsStore;
+const notificationAppUserModelId = isMsixPackage
+  ? undefined
+  : app.isPackaged ? "com.productivity.reminders" : process.execPath;
 const toastActivatorClsid = "{DCC4B67A-1EAD-4E8F-9B81-24A00EAE5A30}";
 if (process.platform === "win32") {
-  app.setAppUserModelId(notificationAppUserModelId);
+  if (!isMsixPackage) app.setAppUserModelId(notificationAppUserModelId!);
   app.setToastActivatorCLSID(toastActivatorClsid);
 }
 
 const singleInstance = app.requestSingleInstanceLock();
 if (!singleInstance) app.quit();
 
-const store = new LocalStore();
+const localBackendOrigin = "http://localhost:3000";
+function getBuildBackendOrigin(): string {
+  const configPath = path.join(app.getAppPath(), "dist", "backend-config.json");
+  try {
+    const config: unknown = JSON.parse(readFileSync(configPath, "utf8"));
+    if (typeof config !== "object" || config === null || typeof (config as { apiOrigin?: unknown }).apiOrigin !== "string") {
+      throw new Error("The packaged backend configuration is invalid");
+    }
+    return validateApiOrigin((config as { apiOrigin: string }).apiOrigin);
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    if (!app.isPackaged && code === "ENOENT") return localBackendOrigin;
+    if (code === "ENOENT") {
+      throw new Error(`Packaged backend configuration is missing at ${configPath}`);
+    }
+    throw new Error(
+      `Unable to load packaged backend configuration: ${error instanceof Error ? error.message : "Unknown error"}`,
+    );
+  }
+}
+
+function resolveStartupBackendOrigin(): string {
+  try {
+    return getBuildBackendOrigin();
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Unknown backend configuration error";
+    dialog.showErrorBox("Productivity Reminders failed to start", message);
+    app.exit(1);
+    throw error;
+  }
+}
+
+const defaultBackendOrigin = resolveStartupBackendOrigin();
+const store = new LocalStore(defaultBackendOrigin);
 const backend = new BackendClient(
-  "http://localhost:3000",
+  defaultBackendOrigin,
   () => store.loadSecrets(),
   (value) => store.saveSecrets(value),
   () => store.clearSecrets(),
 );
-const scheduler = new ReminderScheduler(backend, store);
+function showNormalNotification(reminder: ApiReminder): Promise<boolean> {
+  if (!Notification.isSupported()) return Promise.resolve(false);
+  const body = reminder.title || "A scheduled reminder is due.";
+  return new Promise((resolve) => {
+    let settled = false;
+    const finish = (shown: boolean) => {
+      if (settled) return;
+      settled = true;
+      resolve(shown);
+    };
+    try {
+      const notification = new Notification({ title: "Productivity reminder", body, silent: false });
+      notification.once("show", () => finish(true));
+      notification.once("failed", (_event, error) => {
+        console.error("Windows reminder notification failed:", error);
+        finish(false);
+      });
+      notification.show();
+      setTimeout(() => finish(false), 4_000).unref();
+    } catch (error) {
+      console.error("Windows reminder notification could not be created:", error);
+      finish(false);
+    }
+  });
+}
+
+const scheduler = new ReminderScheduler(backend, store, showNormalNotification);
 let mainWindow: BrowserWindow | null = null;
 let soundWindow: BrowserWindow | null = null;
 let tray: Tray | null = null;
@@ -129,7 +192,8 @@ function createTray(): void {
 }
 
 async function registerWindowsNotificationShortcut(): Promise<void> {
-  if (process.platform !== "win32") return;
+  // MSIX registers the application identity and Start Menu entry from its manifest.
+  if (process.platform !== "win32" || isMsixPackage) return;
 
   const programsDirectory = path.join(app.getPath("appData"), "Microsoft", "Windows", "Start Menu", "Programs");
   await mkdir(programsDirectory, { recursive: true });
@@ -150,25 +214,32 @@ function buildTrayMenu(): Electron.Menu {
   return Menu.buildFromTemplate([
     { label: "Open Productivity Reminders", click: () => createMainWindow(true) },
     { type: "separator" },
-    {
-      label: "Launch at Windows startup",
-      type: "checkbox",
-      checked: store.getSettings().launchAtStartup,
-      click: (item) => setLaunchAtStartup(item.checked),
-    },
-    { type: "separator" },
+    ...(!isMsixPackage ? [
+      {
+        label: "Launch at Windows startup",
+        type: "checkbox" as const,
+        checked: store.getSettings().launchAtStartup,
+        click: (item: Electron.MenuItem) => setLaunchAtStartup(item.checked),
+      },
+      { type: "separator" as const },
+    ] : []),
     { label: "Quit", click: () => { isQuitting = true; app.quit(); } },
   ]);
 }
 
 async function setLaunchAtStartup(enabled: boolean): Promise<void> {
+  if (isMsixPackage) throw new Error("Manage Productivity Companion startup in Windows Settings under Apps > Startup.");
   await store.updateSettings({ launchAtStartup: enabled });
   app.setLoginItemSettings({ openAtLogin: enabled, path: process.execPath, args: [app.getAppPath()] });
   createTray();
 }
 
 function registerIpc(): void {
-  ipcMain.handle("desktop:get-state", () => ({ user: backend.getUser(), settings: store.getSettings() }));
+  ipcMain.handle("desktop:get-state", () => ({
+    user: backend.getUser(),
+    settings: store.getSettings(),
+    isMsixPackage,
+  }));
   ipcMain.handle("desktop:set-api-origin", async (_event, origin: unknown) => {
     if (typeof origin !== "string") throw new Error("Backend URL is required");
     if (backend.getUser()) throw new Error("Sign out before changing the backend URL");
@@ -275,6 +346,14 @@ function registerIpc(): void {
 }
 
 scheduler.setSoundHandlers(showSoundWindow, closeSoundWindow);
+scheduler.setSyncHandlers(
+  (reminders: DesktopReminder[]) => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:reminders-updated", reminders);
+  },
+  () => {
+    if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send("desktop:session-expired");
+  },
+);
 
 app.on("second-instance", () => createMainWindow(true));
 app.on("window-all-closed", () => { /* Tray companion stays active until Quit is selected. */ });
