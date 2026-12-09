@@ -1,9 +1,8 @@
 const api = window.productivityDesktop;
+const PRODUCTION_ORIGIN = "https://daymark-be.onrender.com";
 const $ = (selector) => document.querySelector(selector);
 let reminders = [];
 let messageTimer;
-let developerEnvState = null;
-let activeApiOrigin = "";
 
 function showMessage(message, isError = false) {
   const element = $("#message");
@@ -14,12 +13,10 @@ function showMessage(message, isError = false) {
   messageTimer = setTimeout(() => element.classList.add("hidden"), 5000);
 }
 
-function resetDeveloperEnvironmentControls() {
-  developerEnvState = null;
-  $("#developer-env-section").classList.add("hidden");
-  $("#environment-select").value = "production";
-  $("#dev-api-origin").value = "";
-  $("#dev-origin-row").classList.add("hidden");
+function resetOwnerBackendControls() {
+  $("#owner-backend-section").classList.add("hidden");
+  $("#connected-backend").textContent = "";
+  $("#owner-api-origin").value = "";
 }
 
 function setPanelState(signedIn) {
@@ -28,42 +25,19 @@ function setPanelState(signedIn) {
   $("#reminders-panel").classList.toggle("hidden", !signedIn);
   $("#sync-button").classList.toggle("hidden", !signedIn);
   if (!signedIn) {
-    activeApiOrigin = "";
-    resetDeveloperEnvironmentControls();
+    resetOwnerBackendControls();
   }
 }
 
-function syncDeveloperUrlVisibility() {
-  const isDev = $("#environment-select").value === "development";
-  $("#dev-origin-row").classList.toggle("hidden", !isDev);
-}
-
-function updateApplyEnvironmentState() {
-  const button = $("#apply-environment-button");
-  if (!developerEnvState) {
-    button.disabled = true;
+function renderOwnerBackendSetting(state) {
+  if (!state.user || !state.canConfigureBackend) {
+    resetOwnerBackendControls();
     return;
   }
-  const selected = $("#environment-select").value;
-  const devOrigin = $("#dev-api-origin").value.trim();
-  const unchanged = selected === developerEnvState.current
-    && (selected === "production" || (devOrigin !== "" && devOrigin === activeApiOrigin));
-  button.disabled = unchanged;
-}
-
-function renderDeveloperEnvironment(state) {
-  const section = $("#developer-env-section");
-  developerEnvState = state.developerEnvironment ?? null;
-  activeApiOrigin = state.settings.apiOrigin;
-  if (!developerEnvState) {
-    resetDeveloperEnvironmentControls();
-    return;
-  }
-  section.classList.remove("hidden");
-  $("#environment-select").value = developerEnvState.current;
-  $("#dev-api-origin").value = developerEnvState.developmentOrigin ?? "";
-  syncDeveloperUrlVisibility();
-  updateApplyEnvironmentState();
+  $("#owner-backend-section").classList.remove("hidden");
+  $("#connected-backend").textContent = state.settings.apiOrigin;
+  $("#owner-api-origin").value = state.settings.apiOrigin;
+  $("#reset-backend-button").disabled = state.settings.apiOrigin === PRODUCTION_ORIGIN;
 }
 
 function formatSchedule(value) {
@@ -145,9 +119,8 @@ function applyState(state) {
   if (state.user) {
     $("#account-name").textContent = state.user.first_name ? `Hello, ${state.user.first_name}` : "Your account";
     $("#account-email").textContent = state.user.email;
-    $("#connected-backend").textContent = state.settings.apiOrigin;
   }
-  renderDeveloperEnvironment(state);
+  renderOwnerBackendSetting(state);
 }
 
 async function loadState() {
@@ -178,29 +151,37 @@ $("#login-form").addEventListener("submit", async (event) => {
   }
 });
 
-$("#environment-select").addEventListener("change", () => {
-  syncDeveloperUrlVisibility();
-  updateApplyEnvironmentState();
-});
-$("#dev-api-origin").addEventListener("input", () => updateApplyEnvironmentState());
-$("#apply-environment-button").addEventListener("click", async () => {
-  const button = $("#apply-environment-button");
-  const environment = $("#environment-select").value;
-  const devOrigin = $("#dev-api-origin").value.trim();
-  button.disabled = true;
+async function updateBackendOrigin(origin) {
+  const applyButton = $("#apply-backend-button");
+  const resetButton = $("#reset-backend-button");
+  applyButton.disabled = true;
+  resetButton.disabled = true;
   try {
-    const nextState = await api.setEnvironment(
-      environment,
-      environment === "development" ? devOrigin : undefined,
-    );
-    reminders = [];
-    renderReminders();
-    applyState(nextState);
-    showMessage(`Switched to ${environment === "development" ? "Development" : "Production"}. Please sign in.`);
+    const nextState = await api.setApiOrigin(origin);
+    if (!nextState.user) {
+      reminders = [];
+      renderReminders();
+      applyState(nextState);
+      showMessage("Backend URL updated. Please sign in.");
+    } else {
+      applyState(nextState);
+      showMessage("Already connected to that backend URL.");
+    }
   } catch (error) {
     showMessage(error.message, true);
-    updateApplyEnvironmentState();
+  } finally {
+    applyButton.disabled = false;
+    resetButton.disabled = $("#owner-api-origin").value.trim() === PRODUCTION_ORIGIN;
   }
+}
+
+$("#backend-url-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await updateBackendOrigin($("#owner-api-origin").value);
+});
+
+$("#reset-backend-button").addEventListener("click", async () => {
+  await updateBackendOrigin(PRODUCTION_ORIGIN);
 });
 
 $("#sync-button").addEventListener("click", () => void sync());

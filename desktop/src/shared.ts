@@ -1,18 +1,5 @@
 export type DeliveryMode = "notification" | "sound";
 export type ReminderStatus = "scheduled" | "sent" | "cancelled";
-export type DesktopEnvironment = "production" | "development";
-
-export interface DeveloperEnvironmentState {
-  current: DesktopEnvironment;
-  developmentOrigin: string | null;
-}
-
-export interface DesktopRendererState {
-  user: PublicDesktopUser | null;
-  settings: DesktopSettings;
-  isMsixPackage: boolean;
-  developerEnvironment: DeveloperEnvironmentState | null;
-}
 
 export interface DesktopReminder {
   id: number;
@@ -38,6 +25,13 @@ export interface DesktopSettings {
   snoozeMinutes: number;
 }
 
+export interface DesktopRendererState {
+  user: PublicDesktopUser | null;
+  settings: DesktopSettings;
+  isMsixPackage: boolean;
+  canConfigureBackend: boolean;
+}
+
 export interface ActiveSoundReminder {
   reminderId: number;
   title?: string;
@@ -48,7 +42,7 @@ export interface ActiveSoundReminder {
 
 export interface DesktopApi {
   getState(): Promise<DesktopRendererState>;
-  setEnvironment(environment: DesktopEnvironment, developmentOrigin?: string): Promise<DesktopRendererState>;
+  setApiOrigin(apiOrigin: string): Promise<DesktopRendererState>;
   login(email: string, password: string): Promise<PublicDesktopUser>;
   logout(): Promise<void>;
   syncReminders(): Promise<DesktopReminder[]>;

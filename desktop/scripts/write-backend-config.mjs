@@ -3,7 +3,6 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const DEFAULT_PRODUCTION_ORIGIN = "https://daymark-be.onrender.com";
-const DEFAULT_DEVELOPMENT_ORIGIN = "http://localhost:3000";
 
 const mode = process.argv[2];
 if (mode !== "--development" && mode !== "--production") {
@@ -31,25 +30,11 @@ function parseOrigin(rawOrigin, envName, allowLocalHttp) {
   return url.origin;
 }
 
-const config = mode === "--production"
-  ? {
-      apiOrigin: parseOrigin(
-        process.env.PRODUCTIVITY_BACKEND_URL?.trim() || DEFAULT_PRODUCTION_ORIGIN,
-        "PRODUCTIVITY_BACKEND_URL",
-        false,
-      ),
-    }
-  : {
-      apiOrigin: DEFAULT_PRODUCTION_ORIGIN,
-      developmentApiOrigin: parseOrigin(
-        process.env.PRODUCTIVITY_DEV_BACKEND_URL?.trim() || DEFAULT_DEVELOPMENT_ORIGIN,
-        "PRODUCTIVITY_DEV_BACKEND_URL",
-        true,
-      ),
-    };
+const rawOrigin = process.env.PRODUCTIVITY_BACKEND_URL?.trim() || DEFAULT_PRODUCTION_ORIGIN;
+const apiOrigin = parseOrigin(rawOrigin, "PRODUCTIVITY_BACKEND_URL", mode === "--development");
 
 const desktopRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const outputDirectory = path.join(desktopRoot, "dist");
 await mkdir(outputDirectory, { recursive: true });
-await writeFile(path.join(outputDirectory, "backend-config.json"), `${JSON.stringify(config, null, 2)}\n`, "utf8");
-console.log(`Wrote ${mode === "--production" ? "production" : "development"} backend configuration to dist/backend-config.json`);
+await writeFile(path.join(outputDirectory, "backend-config.json"), `${JSON.stringify({ apiOrigin }, null, 2)}\n`, "utf8");
+console.log(`Wrote ${mode === "--production" ? "production" : "development"} backend origin to dist/backend-config.json`);

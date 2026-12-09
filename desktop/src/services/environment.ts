@@ -1,5 +1,3 @@
-import type { DesktopEnvironment } from "../shared.js";
-
 export const PRODUCTION_BACKEND_ORIGIN = "https://daymark-be.onrender.com";
 export const OWNER_EMAIL = "urmilarajapurkar953@gmail.com";
 
@@ -24,46 +22,25 @@ export function validateApiOrigin(value: string): string {
   return url.origin;
 }
 
-export function resolveDevelopmentOrigin(
-  configuredDevOrigin: string | null,
-  ownerDevOrigin: string | null,
-): string | null {
-  return ownerDevOrigin ?? configuredDevOrigin ?? null;
-}
-
 export interface TargetResolution {
-  environment: DesktopEnvironment;
   apiOrigin: string;
-  resetOwnerEnvironment: boolean;
+  clearOwnerOrigin: boolean;
 }
 
-export function resolveTargetForLogin(
+export function resolveTargetOriginForLogin(
   email: string,
-  ownerEnvironment: DesktopEnvironment,
-  productionOrigin: string,
-  developmentOrigin: string | null,
+  ownerApiOrigin: string | null,
+  defaultOrigin: string,
 ): TargetResolution {
   if (!isOwnerEmail(email)) {
     return {
-      environment: "production",
-      apiOrigin: productionOrigin,
-      resetOwnerEnvironment: ownerEnvironment !== "production",
-    };
-  }
-  if (ownerEnvironment === "development") {
-    if (!developmentOrigin) {
-      throw new Error("Configure a development backend URL before signing in to Development");
-    }
-    return {
-      environment: "development",
-      apiOrigin: developmentOrigin,
-      resetOwnerEnvironment: false,
+      apiOrigin: defaultOrigin,
+      clearOwnerOrigin: ownerApiOrigin !== null,
     };
   }
   return {
-    environment: "production",
-    apiOrigin: productionOrigin,
-    resetOwnerEnvironment: false,
+    apiOrigin: ownerApiOrigin ?? defaultOrigin,
+    clearOwnerOrigin: false,
   };
 }
 
@@ -71,30 +48,24 @@ export interface RestoredTargetResolution extends TargetResolution {
   valid: boolean;
 }
 
-export function resolveTargetForRestoredSession(
+export function resolveTargetOriginForRestoredSession(
   userEmail: string,
   storedApiOrigin: string | undefined,
-  ownerEnvironment: DesktopEnvironment,
-  productionOrigin: string,
-  developmentOrigin: string | null,
+  ownerApiOrigin: string | null,
+  defaultOrigin: string,
 ): RestoredTargetResolution {
   if (!isOwnerEmail(userEmail)) {
     return {
-      valid: !storedApiOrigin || storedApiOrigin === productionOrigin,
-      environment: "production",
-      apiOrigin: productionOrigin,
-      resetOwnerEnvironment: ownerEnvironment !== "production",
+      valid: !storedApiOrigin || storedApiOrigin === defaultOrigin,
+      apiOrigin: defaultOrigin,
+      clearOwnerOrigin: ownerApiOrigin !== null,
     };
   }
 
-  const environment: DesktopEnvironment = ownerEnvironment === "development" && developmentOrigin
-    ? "development"
-    : "production";
-  const apiOrigin = environment === "development" ? developmentOrigin! : productionOrigin;
+  const targetOrigin = ownerApiOrigin ?? defaultOrigin;
   return {
-    valid: !storedApiOrigin || storedApiOrigin === apiOrigin,
-    environment,
-    apiOrigin,
-    resetOwnerEnvironment: environment !== ownerEnvironment,
+    valid: !storedApiOrigin || storedApiOrigin === targetOrigin,
+    apiOrigin: targetOrigin,
+    clearOwnerOrigin: false,
   };
 }

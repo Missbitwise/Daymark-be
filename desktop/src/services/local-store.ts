@@ -1,14 +1,13 @@
 import { app, safeStorage } from "electron";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { ActiveSoundReminder, DeliveryMode, DesktopEnvironment, DesktopSettings } from "../shared.js";
+import type { ActiveSoundReminder, DeliveryMode, DesktopSettings } from "../shared.js";
 import { validateApiOrigin } from "./environment.js";
 
 interface LocalState {
   accountUserId: number | null;
   accountApiOrigin: string | null;
-  ownerEnvironment: DesktopEnvironment;
-  ownerDevApiOrigin: string | null;
+  ownerApiOrigin: string | null;
   settings: DesktopSettings;
   deliveryModes: Record<string, DeliveryMode>;
   handled: Record<string, number>;
@@ -19,8 +18,7 @@ interface LocalState {
 const defaultState = (apiOrigin: string): LocalState => ({
   accountUserId: null,
   accountApiOrigin: null,
-  ownerEnvironment: "production",
-  ownerDevApiOrigin: null,
+  ownerApiOrigin: null,
   settings: {
     apiOrigin,
     soundFilePath: null,
@@ -63,8 +61,7 @@ export class LocalStore {
           ...defaultState(this.defaultApiOrigin),
           ...stored,
           accountApiOrigin: typeof stored.accountApiOrigin === "string" ? stored.accountApiOrigin : null,
-          ownerEnvironment: stored.ownerEnvironment === "development" ? "development" : "production",
-          ownerDevApiOrigin: parseOptionalOrigin(stored.ownerDevApiOrigin),
+          ownerApiOrigin: parseOptionalOrigin(stored.ownerApiOrigin),
           settings: {
             ...defaultState(this.defaultApiOrigin).settings,
             ...stored.settings,
@@ -86,19 +83,12 @@ export class LocalStore {
     return { ...this.state.settings };
   }
 
-  getOwnerEnvironment(): DesktopEnvironment {
-    return this.state.ownerEnvironment;
+  getOwnerApiOrigin(): string | null {
+    return this.state.ownerApiOrigin;
   }
 
-  getOwnerDevApiOrigin(): string | null {
-    return this.state.ownerDevApiOrigin;
-  }
-
-  async setOwnerEnvironment(environment: DesktopEnvironment, devApiOrigin?: string | null): Promise<void> {
-    this.state.ownerEnvironment = environment;
-    if (devApiOrigin !== undefined) {
-      this.state.ownerDevApiOrigin = devApiOrigin ? validateApiOrigin(devApiOrigin) : null;
-    }
+  async setOwnerApiOrigin(apiOrigin: string | null): Promise<void> {
+    this.state.ownerApiOrigin = apiOrigin ? validateApiOrigin(apiOrigin) : null;
     await this.persist();
   }
 
