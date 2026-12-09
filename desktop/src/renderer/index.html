@@ -29,12 +29,14 @@
 
     <section id="account-panel" class="panel hidden">
       <div class="account-row"><div><h2 id="account-name">Account</h2><p id="account-email" class="muted"></p></div><button id="logout-button" class="secondary" type="button">Sign out</button></div>
+      <p class="muted">Connected backend: <span id="connected-backend"></span></p>
       <div class="settings">
         <div class="setting-row"><div><strong>Reminder sound</strong><p id="sound-name" class="muted">No sound selected</p></div><button id="sound-button" class="secondary" type="button">Choose audio</button></div>
         <div class="setting-row"><div><strong>Windows popup</strong><p class="muted">Send a test popup without waiting for a reminder.</p></div><button id="test-notification-button" class="secondary" type="button">Test notification</button></div>
         <label>Sound ringing duration <span class="inline-control"><input id="ring-duration" type="number" min="5" max="600" /> seconds</span></label>
         <label>Snooze duration <span class="inline-control"><input id="snooze-duration" type="number" min="1" max="60" /> minutes</span></label>
-        <label class="check-row"><input id="launch-startup" type="checkbox" /> Launch when Windows starts</label>
+        <label id="launch-startup-setting" class="check-row"><input id="launch-startup" type="checkbox" /> Launch when Windows starts</label>
+        <p id="launch-startup-msix-note" class="muted hidden">Manage startup for this Store app in Windows Settings under Apps &gt; Startup.</p>
       </div>
     </section>
 
