@@ -13,18 +13,22 @@ npm run start
 
 `start` builds the TypeScript main/preload processes and launches the app in Electron.
 
-## Build a Windows installer
+## Build Windows installers
 
-Run these commands from `desktop/` on Windows:
+Local `npm run build` and `npm run start` use `http://localhost:3000`. Production installer builds require `PRODUCTIVITY_BACKEND_URL`; it must be an HTTPS origin without a path or credentials. The public API origin is embedded in the app package, and no credentials or tokens are included.
+
+Run these commands from `desktop/` in PowerShell on Windows:
 
 ```sh
 npm install
 npm run build
 npm run pack:win # Optional: unpacked app for testing
-npm run dist:win # NSIS installer
+$env:PRODUCTIVITY_BACKEND_URL = "https://daymark-be.onrender.com"
+npm run dist:win # NSIS installer using the production backend
+npm run dist:msix # x64 MSIX plus .msixupload for Partner Center
 ```
 
-The installer is written to `desktop/release/Productivity-Setup-1.0.0.exe` (the version in `package.json` determines the filename). It installs per user by default and allows choosing the install directory. The bundled Electron runtime means end users do not need Node.js or npm.
+Production packaging fails if `PRODUCTIVITY_BACKEND_URL` is missing or invalid. The installers are written to `desktop/release/`; the package version determines their filenames. NSIS installs per user by default and allows choosing the install directory. The bundled Electron runtime means end users do not need Node.js or npm. For the MSIX app, use Windows Settings > Apps > Startup to manage launch at sign-in; NSIS keeps its in-app startup setting.
 
 To publish manually, push the source and create a GitHub Release in `Missbitwise/track_your_life` with a tag matching the app version (for example `v1.0.0`), then attach the generated installer. The GitHub publish provider is configured for future use, but these scripts do not publish or upload anything. No token is stored in the project; electron-builder uses its normal environment-based GitHub authentication if publishing is invoked explicitly.
 
