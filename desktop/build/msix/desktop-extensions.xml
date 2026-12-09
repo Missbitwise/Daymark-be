@@ -1,0 +1,13 @@
+<desktop:Extension Category="windows.startupTask" Executable="app\Productivity.exe" EntryPoint="Windows.FullTrustApplication">
+  <desktop:StartupTask TaskId="ProductivityCompanionStartup" Enabled="false" DisplayName="Productivity Companion" />
+</desktop:Extension>
+<desktop:Extension Category="windows.toastNotificationActivation">
+  <desktop:ToastNotificationActivation ToastActivatorCLSID="DCC4B67A-1EAD-4E8F-9B81-24A00EAE5A30" />
+</desktop:Extension>
+<com:Extension Category="windows.comServer">
+  <com:ComServer>
+    <com:ExeServer Executable="app\Productivity.exe" DisplayName="Productivity Companion">
+      <com:Class Id="DCC4B67A-1EAD-4E8F-9B81-24A00EAE5A30" />
+    </com:ExeServer>
+  </com:ComServer>
+</com:Extension>
