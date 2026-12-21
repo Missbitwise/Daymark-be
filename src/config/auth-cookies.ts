@@ -45,8 +45,9 @@ export function isDesktopTokenClient(request: Request): boolean {
 }
 
 export function getAllowedOrigins(): string[] {
-  return (process.env.FRONTEND_ORIGINS ?? "http://localhost:5173,http://localhost:3000")
-    .split(",").map((value) => value.trim()).filter(Boolean);
+  const configured = process.env.FRONTEND_ORIGINS ?? "http://localhost:5173,http://localhost:3000";
+  return [...new Set([...configured.split(","), "https://daymark-fe.vercel.app"]
+    .map((value) => value.trim()).filter(Boolean))];
 }
 
 export function enforceAllowedOrigin(request: Request, response: Response): boolean {

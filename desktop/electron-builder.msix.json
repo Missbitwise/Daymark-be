@@ -24,7 +24,7 @@
     "identityName": "urmi.ProductivityCompanion",
     "publisher": "CN=4C953C42-A136-4839-8D95-4458B04F7F59",
     "publisherDisplayName": "urmi",
-    "displayName": "Productivity Companion",
+    "displayName": "Productivity_Companion",
     "applicationId": "ProductivityCompanion",
     "minVersion": "10.0.17763.0",
     "maxVersionTested": "10.0.26100.0",
