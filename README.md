@@ -2,7 +2,7 @@
 
 TypeScript REST API for the Productivity task planner and its companion Electron reminder app. The service provides account sessions, tasks, recurring routines, reminders, notes, productivity history and analytics, friend productivity sharing, and a Gemini backed assistant that can propose task plans for approval.
 
-The API is an Express application backed by PostgreSQL. It is designed to be deployed as a single HTTP service; it does not start a separate queue worker or require Redis for the routes currently registered in the application.
+The API is an Express application backed by PostgreSQL. It is designed to be deployed as a single HTTP service; it does not start a separate queue worker or require Redis for the routes currently registered in the application. 
 
 ## Technology
 
