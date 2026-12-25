@@ -4,7 +4,7 @@
   "extraMetadata": {
     "version": "1.0.1"
   },
-  "directories": {
+  "directories": { 
     "output": "release"
   },
   "fileOptions": {
