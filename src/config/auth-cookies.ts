@@ -2,7 +2,7 @@ import type { CookieOptions, Request, Response } from "express";
 
 export const ACCESS_COOKIE = "productivity_access";
 export const REFRESH_COOKIE = "productivity_refresh";
-const ACCESS_MAX_AGE = 15 * 60 * 1000;
+const ACCESS_MAX_AGE = 15 * 60 * 1000; 
 const REFRESH_MAX_AGE = 7 * 24 * 60 * 60 * 1000;
 
 function cookieOptions(maxAge: number): CookieOptions {
